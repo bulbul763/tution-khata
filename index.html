@@ -48,16 +48,20 @@ function clean(o){
   for(const [k,s] of Object.entries(o.students)){
     if(!/^s\d+$/.test(k)||!isDate(s.start))continue;
     n.students[k]={name:String(s.name||''),start:s.start,size:num(s.size,1,40,12),fee:num(s.fee,0,1e7,0),time:/^\d\d:\d\d$/.test(s.time)?s.time:'',offset:num(s.offset,0,999,0),
-      days:(s.days||[]).map(Number).filter(d=>d>=0&&d<7),log:Object.fromEntries(Object.entries(s.log||{}).filter(([d,v])=>isDate(d)&&LBL[v])),pays:(s.pays||[]).filter(isDate),leaves:(s.leaves||[]).filter(l=>l&&isDate(l.from)&&isDate(l.to)).map(l=>({from:l.from,to:l.to,who:l.who=='s'?'s':'t'}))};
+      days:(s.days||[]).map(Number).filter(d=>d>=0&&d<7),log:Object.fromEntries(Object.entries(s.log||{}).filter(([d,v])=>isDate(d)&&LBL[v])),pays:(s.pays||[]).filter(isDate),dbl:(s.dbl||[]).filter(isDate),onl:(s.onl||[]).filter(isDate),leaves:(s.leaves||[]).filter(l=>l&&isDate(l.from)&&isDate(l.to)).map(l=>({from:l.from,to:l.to,who:l.who=='s'?'s':'t'}))};
   }
   return n;
 }
-let db=blank(),tab='today',date=iso(new Date()),sel='',month=date.slice(0,7),edit=null,note='',brush='p',cyc='';
+let db=blank(),tab='today',date=iso(new Date()),sel='',month=date.slice(0,7),edit=null,note='',brush='p',cyc='',hd=false,ho=false;
 try{const r=localStorage.getItem(KEY);if(r)db=clean(JSON.parse(r))}catch(e){note='Could not read saved data. A copy has been kept.';try{localStorage.setItem(KEY+'_bad',localStorage.getItem(KEY))}catch(x){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){note='⚠️ Data is not being saved. Download a backup from Settings.'}}
+const has=(s,k,d)=>(s[k]||[]).includes(d),wt=(s,d)=>has(s,'dbl',d)?2:1;
+const flag2=(s,k,d,on)=>{s[k]=(s[k]||[]).filter(x=>x!=d);if(on)s[k].push(d)};
+const tags=(s,d)=>(has(s,'dbl',d)?' · 2 classes':'')+(has(s,'onl',d)?' · Online':'');
+const sum=(s,a)=>a.reduce((n,[d])=>n+wt(s,d),0);
 function calc(s){
-  const l=Object.entries(s.log).filter(([d,v])=>d>=s.start&&(v=='p'||v=='m')),done=s.offset+l.length,full=Math.floor(done/s.size),cur=done%s.size;
-  return{cur,full,due:Math.max(0,full-s.pays.length),missed:l.filter(x=>x[1]=='m').length,taught:l.filter(x=>x[1]=='p').length}
+  const l=Object.entries(s.log).filter(([d,v])=>d>=s.start&&(v=='p'||v=='m')),done=s.offset+sum(s,l),full=Math.floor(done/s.size),cur=done%s.size;
+  return{cur,full,due:Math.max(0,full-s.pays.length),missed:sum(s,l.filter(x=>x[1]=='m')),taught:sum(s,l.filter(x=>x[1]=='p'))}
 }
 const list=()=>Object.entries(db.students).sort((a,b)=>a[1].name.localeCompare(b[1].name));
 const btn=(a,t,x='',c='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`;
@@ -73,6 +77,7 @@ function card(id,s,daily){
   ${timer}
   ${daily?away:''}
   ${daily&&on&&(!lv||v)?`<div class="seg">${Object.keys(LBL).map(k=>btn('mark',LBL[k],`data-id="${id}" data-v="${k}"`,v==k?'on '+CLS[k]:'')).join('')}</div>`:''}
+  ${daily&&(v=='p'||v=='m')?`<div class="seg">${btn('tog','2 classes today',`data-id="${id}" data-v="dbl"`,has(s,'dbl',date)?'on':'')}${btn('tog','Online class',`data-id="${id}" data-v="onl"`,has(s,'onl',date)?'on':'')}</div>`:''}
   <div class="r" style="margin-top:10px">${c.due?btn('pay','Mark salary paid',`data-id="${id}"`,'main'):''}${daily?'':btn('hist','History',`data-id="${id}"`)+btn('edit','Profile',`data-id="${id}"`)}</div></div>`
 }
 function left(t){
@@ -95,13 +100,13 @@ function form(){
 }
 function monthBox(s){
   const c=calc(s),g=[];let n=s.offset;
-  for(const [d,v] of Object.entries(s.log).filter(([d])=>d>=s.start).sort()){(g[Math.floor(n/s.size)]=g[Math.floor(n/s.size)]||[]).push([d,v]);if(v=='p'||v=='m')n++}
+  for(const [d,v] of Object.entries(s.log).filter(([d])=>d>=s.start).sort()){(g[Math.floor(n/s.size)]=g[Math.floor(n/s.size)]||[]).push([d,v]);if(v=='p'||v=='m')n+=wt(s,d)}
   for(const l of (s.leaves||[]).filter(l=>l.to>=s.start)){
-    const done=s.offset+Object.entries(s.log).filter(([d,v])=>d>=s.start&&d<l.from&&(v=='p'||v=='m')).length,k=Math.min(c.full,Math.floor(done/s.size));
+    const done=s.offset+sum(s,Object.entries(s.log).filter(([d,v])=>d>=s.start&&d<l.from&&(v=='p'||v=='m'))),k=Math.min(c.full,Math.floor(done/s.size));
     (g[k]=g[k]||[]).push([l.from,'L',l]);
   }
   g.forEach(r=>r.sort((a,b)=>a[0].localeCompare(b[0])));
-  const i=cyc===''||+cyc>c.full?c.full:+cyc,rows=g[i]||[],count=k=>rows.filter(r=>r[1]==k).length;
+  const i=cyc===''||+cyc>c.full?c.full:+cyc,rows=g[i]||[],count=k=>sum(s,rows.filter(r=>r[1]==k));
   const name=d=>at(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   const span=r=>{if(!r||!r.length)return '';const a=name(r[0][0]),b=name(r[r.length-1][0]);return a==b?a:a+' – '+b};
   const title=k=>'Month '+(k+1)+(span(g[k])?' ('+span(g[k])+')':'')+(k==c.full?' · running':'');
@@ -109,7 +114,7 @@ function monthBox(s){
   const counted=i<c.full?s.size:c.cur,old=Math.max(0,Math.min(s.size,s.offset-i*s.size));
   return `<div class="c"><b>Tuition month history</b><label style="margin-top:8px">Month<select id="cy">${Array.from({length:c.full+1},(_,k)=>c.full-k).map(k=>`<option value="${k}" ${k==i?'selected':''}>${title(k)}</option>`).join('')}</select></label>
   <p class="m">${i==0?'From start date '+nice(s.start):prev?'After Month '+i+' was completed on '+nice(prev[0]):'After Month '+i}${i<c.full?s.pays.length>i?' · Salary paid':' · Salary due':''}</p>
-  ${[...rows].reverse().map(([d,v,l])=>`<div class="r m"><span class="g">${l?nice(l.from)+' – '+nice(l.to):nice(d)+', '+D[at(d).getDay()]}</span><span>${l?(l.who=='s'?'Student leave':'Teacher leave'):LBL[v]}</span></div>`).join('')||'<div class="m">No records yet</div>'}
+  ${[...rows].reverse().map(([d,v,l])=>`<div class="r m"><span class="g">${l?nice(l.from)+' – '+nice(l.to):nice(d)+', '+D[at(d).getDay()]}</span><span>${l?(l.who=='s'?'Student leave':'Teacher leave'):LBL[v]+tags(s,d)}</span></div>`).join('')||'<div class="m">No records yet</div>'}
   <hr><b>Total counted: ${counted}/${s.size}</b><div class="m">${Object.keys(LBL).map(k=>LBL[k]+': '+count(k)).join('<br>')}${old?'<br>Counted earlier without dates: '+old:''}</div></div>`
 }
 function history(){
@@ -117,11 +122,11 @@ function history(){
   const s=db.students[sel];if(!s)return '<div class="c">Add a student first.</div>';
   const c=calc(s),[y,mo]=month.split('-').map(Number),n=new Date(y,mo,0).getDate();
   let cells=D.map(d=>`<b>${d.slice(0,2)}</b>`).join('')+'<span></span>'.repeat(new Date(y,mo-1,1).getDay());
-  for(let i=1;i<=n;i++){const v=s.log[month+'-'+String(i).padStart(2,'0')];const d=month+'-'+String(i).padStart(2,'0');cells+=`<span class="${CLS[v]||''} ${leaveOn(s,d)?'lv':''}" data-a="day" data-id="${d}" style="cursor:pointer">${i}</span>`}
+  for(let i=1;i<=n;i++){const v=s.log[month+'-'+String(i).padStart(2,'0')];const d=month+'-'+String(i).padStart(2,'0');cells+=`<span class="${CLS[v]||''} ${leaveOn(s,d)?'lv':''}" data-a="day" data-id="${d}" style="cursor:pointer">${i}${has(s,'dbl',d)?'×2':''}${has(s,'onl',d)?'•':''}</span>`}
   return `<div class="c"><label>Student<select id="sel">${list().map(([k,x])=>`<option value="${k}" ${k==sel?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
-  <div class="r">${btn('pm','‹')}<b class="g" style="text-align:center">${at(month+'-01').toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</b>${btn('nm','›')}</div><p class="m">1. Choose a status. 2. Tap dates. Tap again to remove.</p><div class="seg" style="margin-bottom:10px">${Object.keys(LBL).map(k=>btn('brush',LBL[k],`data-v="${k}"`,brush==k?'on '+CLS[k]:'')).join('')}</div><div class="cal">${cells}</div>
+  <div class="r">${btn('pm','‹')}<b class="g" style="text-align:center">${at(month+'-01').toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</b>${btn('nm','›')}</div><p class="m">1. Choose a status. 2. Tap dates. Tap again to remove.</p><div class="seg" style="margin-bottom:10px">${Object.keys(LBL).map(k=>btn('brush',LBL[k],`data-v="${k}"`,brush==k?'on '+CLS[k]:'')).join('')}</div><div class="seg" style="margin-bottom:10px">${btn('hd','2 classes','',hd?'on':'')}${btn('ho','Online','',ho?'on':'')}</div><div class="cal">${cells}</div>
   ${s.offset?`<p class="amb">${s.offset} earlier class(es) are already counted from the profile. If you add those dates here, reset that number to avoid counting twice.</p>${btn('zero','Reset to 0')}`:''}
-  <p class="m">Green: attended. Red: student missed, counted. Orange: student missed, not counted. Grey: teacher missed. Dashed: leave.</p><p>All time: attended ${c.taught}, missed ${c.missed}</p></div>
+  <p class="m">Green: attended. Red: student missed, counted. Orange: student missed, not counted. Grey: teacher missed. Dashed: leave. ×2: two classes. •: online.</p><p>All time: attended ${c.taught}, missed ${c.missed}</p></div>
   <div class="c"><b>Leave / holiday</b><label style="margin-top:8px">From<input id="lf" type="date"></label><label>To<input id="lt" type="date"></label><label>Whose leave<select id="lw"><option value="t">My leave</option><option value="s">Student’s leave</option></select></label><label><input id="la" type="checkbox"> Apply to all students</label>${btn('leave','Add leave','','main')}
   ${(s.leaves||[]).map((l,i)=>`<div class="r m" style="margin-top:8px"><span class="g">${nice(l.from)} to ${nice(l.to)} (${l.who=='s'?'student':'me'})</span>${btn('unleave','Remove',`data-v="${i}"`)}</div>`).join('')}</div>
   ${monthBox(s)}
@@ -134,6 +139,7 @@ function settings(){
   <div class="c"><b>Backup</b><p class="m">Records are lost if the app data is cleared or the phone is lost, so keep a backup.</p><div class="r">${btn('exp','Download backup','','main')}<label class="btn" style="margin:0">Restore from backup<input id="imp" type="file" accept=".json" hidden></label></div><div class="r" style="margin-top:8px">${btn('copy','Copy backup text')}${btn('paste','Restore from text')}</div></div>
   <div class="c">${btn('wipe','Delete all data','','red')}</div>`
 }
+const rank=s=>date<s.start?3:leaveOn(s,date)?2:s.days.includes(at(date).getDay())?0:1;
 function draw(){
   const t=db.set.theme;document.documentElement.dataset.t=t=='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;
   const all=list(),due=all.reduce((a,[,s])=>a+calc(s).due*s.fee,0),dow=at(date).getDay();
@@ -141,7 +147,7 @@ function draw(){
   $('sub').textContent=tab=='today'?(db.set.name?db.set.name+', ':'')+all.length+' students · due ৳'+due:'Tuition Khata';
   let h=note?`<div class="c red">${note}</div>`:'';
   if(edit!==null)h+=form();
-  else if(tab=='today')h+=`<div class="c r"><label class="g" style="margin:0">Attendance date<input id="dt" type="date" value="${date}" max="${iso(new Date())}"></label></div>`+(all.sort((a,b)=>b[1].days.includes(dow)-a[1].days.includes(dow)).map(([k,s])=>card(k,s,1)).join('')||'<div class="c">Open “Students” and add your first student.</div>');
+  else if(tab=='today')h+=`<div class="c r"><label class="g" style="margin:0">Attendance date<input id="dt" type="date" value="${date}" max="${iso(new Date())}"></label></div>`+(all.sort((a,b)=>rank(a[1])-rank(b[1])||(a[1].time||'99').localeCompare(b[1].time||'99')).map(([k,s])=>card(k,s,1)).join('')||'<div class="c">Open “Students” and add your first student.</div>');
   else if(tab=='students')h+=`<p>${btn('add','+ New student','','main')}</p>`+all.map(([k,s])=>card(k,s)).join('');
   else h+=tab=='history'?history():settings();
   $('app').innerHTML=h;
@@ -151,12 +157,17 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
   const {a,id,v}=b.dataset,s=db.students[id];
   if(a=='tab'){tab=id;edit=null;if(id=='today')date=iso(new Date())}
-  if(a=='mark'){s.log[date]==v?delete s.log[date]:s.log[date]=v}
+  if(a=='mark'){s.log[date]==v?(delete s.log[date],flag2(s,'dbl',date),flag2(s,'onl',date)):s.log[date]=v}
   if(a=='pay')s.pays.push(iso(new Date()));
   if(a=='unpay'&&confirm('Undo the last payment?'))s.pays.pop();
   const h=db.students[sel];
   if(a=='brush')brush=v;
-  if(a=='day'&&id<=iso(new Date())){if(h.log[id]==brush)delete h.log[id];else{h.log[id]=brush;if(id<h.start)h.start=id}}
+  if(a=='tog')flag2(s,v,date,!has(s,v,date));
+  if(a=='hd')hd=!hd;
+  if(a=='ho')ho=!ho;
+  if(a=='day'&&id<=iso(new Date())){
+    if(h.log[id]==brush&&has(h,'dbl',id)==hd&&has(h,'onl',id)==ho){delete h.log[id];flag2(h,'dbl',id);flag2(h,'onl',id)}
+    else{h.log[id]=brush;flag2(h,'dbl',id,hd);flag2(h,'onl',id,ho);if(id<h.start)h.start=id}}
   if(a=='leave'){const from=$('lf').value,to=$('lt').value||from;if(!from||to<from){alert('Choose a valid start and end date.');return}
     const l={from,to,who:$('lw').value};($('la').checked?Object.values(db.students):[h]).forEach(x=>(x.leaves=x.leaves||[]).push({...l}))}
   if(a=='unleave')h.leaves.splice(+v,1);
