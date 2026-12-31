@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f5c4a">
+<title>Tuition Khata</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f1f5f3;--card:#fff;--ink:#14231f;--mute:#62736e;--line:#dde7e3;--go:#0f7a5f;--red:#c6362c;--amb:#a96800;color-scheme:light}
+:root[data-t=dark]{--bg:#0e1614;--card:#18231f;--ink:#eaf2ef;--mute:#98aba5;--line:#2a3b35;--go:#45c4a0;--red:#ff877c;--amb:#f2bc4e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+header{background:linear-gradient(135deg,#0b4a3c,#168566);color:#fff;padding:calc(20px + env(safe-area-inset-top)) 18px 40px;border-radius:0 0 28px 28px}
+header h1{margin:0;font-size:1.7rem}header div{opacity:.85}
+main{max-width:34rem;margin:-24px auto 0;padding:0 14px}
+.c{background:var(--card);border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 4px 16px #0000000d}
+.r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.g{flex:1;min-width:0}
+.av{width:44px;height:44px;border-radius:14px;background:var(--go);color:var(--card);display:grid;place-items:center;font-weight:700;font-size:1.2rem}
+.m{color:var(--mute);font-size:.86rem}.red{color:var(--red)}.amb{color:var(--amb)}
+.bar{height:8px;border-radius:9px;background:var(--line);margin:10px 0 4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--go)}
+button,input,select,.btn{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 12px;cursor:pointer}
+input:not([type=checkbox]),select{width:100%;margin-top:4px}
+button.on,button.main{background:var(--go);border-color:var(--go);color:var(--card)}
+button.on.m2{background:var(--red);border-color:var(--red)}button.on.x{background:var(--mute);border-color:var(--mute)}
+.seg{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:10px}.seg button{font-size:.82rem;padding:9px 4px}
+label{display:block;margin-bottom:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;border:0;font-size:.82rem}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:.85rem}
+.cal span{padding:7px 0;border-radius:9px}.cal .p{background:var(--go);color:var(--card)}.cal .m2{background:var(--red);color:var(--card)}.cal .x{background:var(--line)}.cal .s,button.on.s{background:var(--amb);border-color:var(--amb);color:var(--card)}.cal .lv{border:2px dashed var(--amb)}
+</style>
+<header><h1 id="h"></h1><div id="sub"></div></header>
+<main id="app"></main><nav id="nav"></nav>
+<script>
+const $=id=>document.getElementById(id),D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],KEY='tuitionKhata';
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const at=s=>new Date(s+'T00:00'),nice=s=>at(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LBL={p:'Attended',m:'Student missed (counted)',s:'Student missed (not counted)',x:'Teacher missed (not counted)'},CLS={p:'p',m:'m2',s:'s',x:'x'};
+const blank=()=>({students:{},set:{name:'',theme:'auto',size:12,warn:1}});
+const num=(v,min,max,def)=>Number.isFinite(+v)&&v!==''?Math.min(max,Math.max(min,Math.floor(+v))):def;
+const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s);
+function clean(o){
+  const n=blank(),t=o.set||{};
+  n.set={name:String(t.name||''),theme:['auto','light','dark'].includes(t.theme)?t.theme:'auto',size:num(t.size,1,40,12),warn:num(t.warn,1,5,1)};
+  for(const [k,s] of Object.entries(o.students)){
+    if(!/^s\d+$/.test(k)||!isDate(s.start))continue;
+    n.students[k]={name:String(s.name||''),start:s.start,size:num(s.size,1,40,12),fee:num(s.fee,0,1e7,0),time:/^\d\d:\d\d$/.test(s.time)?s.time:'',offset:num(s.offset,0,999,0),
+      days:(s.days||[]).map(Number).filter(d=>d>=0&&d<7),log:Object.fromEntries(Object.entries(s.log||{}).filter(([d,v])=>isDate(d)&&LBL[v])),pays:(s.pays||[]).filter(isDate),leaves:(s.leaves||[]).filter(l=>l&&isDate(l.from)&&isDate(l.to)).map(l=>({from:l.from,to:l.to,who:l.who=='s'?'s':'t'}))};
+  }
+  return n;
+}
+let db=blank(),tab='today',date=iso(new Date()),sel='',month=date.slice(0,7),edit=null,note='',brush='p',cyc='';
+try{const r=localStorage.getItem(KEY);if(r)db=clean(JSON.parse(r))}catch(e){note='Could not read saved data. A copy has been kept.';try{localStorage.setItem(KEY+'_bad',localStorage.getItem(KEY))}catch(x){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){note='⚠️ Data is not being saved. Download a backup from Settings.'}}
+function calc(s){
+  const l=Object.entries(s.log).filter(([d,v])=>d>=s.start&&(v=='p'||v=='m')),done=s.offset+l.length,full=Math.floor(done/s.size),cur=done%s.size;
+  return{cur,full,due:Math.max(0,full-s.pays.length),missed:l.filter(x=>x[1]=='m').length,taught:l.filter(x=>x[1]=='p').length}
+}
+const list=()=>Object.entries(db.students).sort((a,b)=>a[1].name.localeCompare(b[1].name));
+const btn=(a,t,x='',c='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`;
+function card(id,s,daily){
+  const c=calc(s),on=date>=s.start,v=s.log[date];
+  const flag=(c.cur==s.size-1||s.size-c.cur<=db.set.warn&&c.cur)?`<div class="amb"><b>🔔 ${s.size-c.cur} class left in this month</b></div>`:'';
+  const timer=daily&&s.time&&date==iso(new Date())&&on&&!v&&!leaveOn(s,date)&&s.days.includes(at(date).getDay())?`<p class="amb" style="margin:8px 0 0"><b data-cd="${s.time}">${left(s.time)}</b></p>`:'';
+  const lv=leaveOn(s,date),nx=lv&&nextClass(s,date);
+  const away=lv?`<p class="amb"><b>🌴 ${lv.who=='s'?'Student':'My'} leave until ${nice(lv.to)}</b>${nx?`<br>⏰ Next class: ${D[at(nx).getDay()]}, ${nice(nx)}${s.time?' at '+s.time:''} (${Math.round((at(nx)-at(date))/864e5)} days later)`:''}</p>`:'';
+  return `<div class="c">${flag}<div class="r"><div class="av">${esc(s.name[0]||'?').toUpperCase()}</div><div class="g"><b>${esc(s.name)}</b><div class="m">${!on?'Starts: '+nice(s.start):s.days.includes(at(date).getDay())?'Scheduled day':'Not a scheduled day'}</div></div>
+  ${c.due?`<b class="red">Due: ${c.due} month(s)</b>`:c.full?'<b style="color:var(--go)">Paid ✓</b>':''}</div>
+  <div class="bar"><i style="width:${c.cur/s.size*100}%"></i></div><div class="m">${c.cur}/${s.size} classes${s.fee?' · ৳'+s.fee:''}</div>
+  ${timer}
+  ${daily?away:''}
+  ${daily&&on&&(!lv||v)?`<div class="seg">${Object.keys(LBL).map(k=>btn('mark',LBL[k],`data-id="${id}" data-v="${k}"`,v==k?'on '+CLS[k]:'')).join('')}</div>`:''}
+  <div class="r" style="margin-top:10px">${c.due?btn('pay','Mark salary paid',`data-id="${id}"`,'main'):''}${daily?'':btn('hist','History',`data-id="${id}"`)+btn('edit','Profile',`data-id="${id}"`)}</div></div>`
+}
+function left(t){
+  const [h,m]=t.split(':').map(Number),n=new Date(),d=h*60+m-n.getHours()*60-n.getMinutes(),a=Math.abs(d),x=(a>59?Math.floor(a/60)+' h ':'')+a%60+' min';
+  const at12=(h%12||12)+':'+t.slice(3)+(h<12?' AM':' PM');
+  return '⏰ '+at12+(d>0?' · starts in '+x:d<0?' · time passed '+x+' ago':' · starts now');
+}
+setInterval(()=>document.querySelectorAll('[data-cd]').forEach(e=>e.textContent=left(e.dataset.cd)),15000);
+const leaveOn=(s,d)=>(s.leaves||[]).find(l=>d>=l.from&&d<=l.to);
+function nextClass(s,d){
+  const x=at(d);
+  for(let i=0;i<400;i++){x.setDate(x.getDate()+1);const k=iso(x);if(!leaveOn(s,k)&&(!s.days.length||s.days.includes(x.getDay())))return k}
+}
+function form(){
+  const s=db.students[edit]||{name:'',start:iso(new Date()),size:db.set.size,fee:'',offset:0,days:[]};
+  const f=(n,t,y,v)=>`<label>${t}<input id="${n}" type="${y}" value="${esc(v)}"></label>`;
+  return `<div class="c">${f('name','Name','text',s.name)}${f('start','Start date','date',s.start)}${f('time','Class time','time',s.time||'')}${f('size','Classes in 1 month','number',s.size)}${f('fee','Monthly fee (৳)','number',s.fee)}${f('offset','Classes already taken this month','number',s.offset)}
+  <p>Weekly teaching days</p><div class="r">${D.map((d,i)=>`<label class="btn"><input type="checkbox" value="${i}" ${s.days.includes(i)?'checked':''}> ${d}</label>`).join('')}</div>
+  <div class="r">${btn('save','Save','','main')}${btn('cancel','Back')}${edit?btn('del','Delete','','red'):''}</div></div>`
+}
+function monthBox(s){
+  const c=calc(s),g=[];let n=s.offset;
+  for(const [d,v] of Object.entries(s.log).filter(([d])=>d>=s.start).sort()){(g[Math.floor(n/s.size)]=g[Math.floor(n/s.size)]||[]).push([d,v]);if(v=='p'||v=='m')n++}
+  for(const l of (s.leaves||[]).filter(l=>l.to>=s.start)){
+    const done=s.offset+Object.entries(s.log).filter(([d,v])=>d>=s.start&&d<l.from&&(v=='p'||v=='m')).length,k=Math.min(c.full,Math.floor(done/s.size));
+    (g[k]=g[k]||[]).push([l.from,'L',l]);
+  }
+  g.forEach(r=>r.sort((a,b)=>a[0].localeCompare(b[0])));
+  const i=cyc===''||+cyc>c.full?c.full:+cyc,rows=g[i]||[],count=k=>rows.filter(r=>r[1]==k).length;
+  const name=d=>at(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  const span=r=>{if(!r||!r.length)return '';const a=name(r[0][0]),b=name(r[r.length-1][0]);return a==b?a:a+' – '+b};
+  const title=k=>'Month '+(k+1)+(span(g[k])?' ('+span(g[k])+')':'')+(k==c.full?' · running':'');
+  const prev=(g[i-1]||[]).filter(r=>r[1]=='p'||r[1]=='m').pop();
+  const counted=i<c.full?s.size:c.cur,old=Math.max(0,Math.min(s.size,s.offset-i*s.size));
+  return `<div class="c"><b>Tuition month history</b><label style="margin-top:8px">Month<select id="cy">${Array.from({length:c.full+1},(_,k)=>c.full-k).map(k=>`<option value="${k}" ${k==i?'selected':''}>${title(k)}</option>`).join('')}</select></label>
+  <p class="m">${i==0?'From start date '+nice(s.start):prev?'After Month '+i+' was completed on '+nice(prev[0]):'After Month '+i}${i<c.full?s.pays.length>i?' · Salary paid':' · Salary due':''}</p>
+  ${[...rows].reverse().map(([d,v,l])=>`<div class="r m"><span class="g">${l?nice(l.from)+' – '+nice(l.to):nice(d)+', '+D[at(d).getDay()]}</span><span>${l?(l.who=='s'?'Student leave':'Teacher leave'):LBL[v]}</span></div>`).join('')||'<div class="m">No records yet</div>'}
+  <hr><b>Total counted: ${counted}/${s.size}</b><div class="m">${Object.keys(LBL).map(k=>LBL[k]+': '+count(k)).join('<br>')}${old?'<br>Counted earlier without dates: '+old:''}</div></div>`
+}
+function history(){
+  if(!db.students[sel])sel=(list()[0]||[])[0];
+  const s=db.students[sel];if(!s)return '<div class="c">Add a student first.</div>';
+  const c=calc(s),[y,mo]=month.split('-').map(Number),n=new Date(y,mo,0).getDate();
+  let cells=D.map(d=>`<b>${d.slice(0,2)}</b>`).join('')+'<span></span>'.repeat(new Date(y,mo-1,1).getDay());
+  for(let i=1;i<=n;i++){const v=s.log[month+'-'+String(i).padStart(2,'0')];const d=month+'-'+String(i).padStart(2,'0');cells+=`<span class="${CLS[v]||''} ${leaveOn(s,d)?'lv':''}" data-a="day" data-id="${d}" style="cursor:pointer">${i}</span>`}
+  return `<div class="c"><label>Student<select id="sel">${list().map(([k,x])=>`<option value="${k}" ${k==sel?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+  <div class="r">${btn('pm','‹')}<b class="g" style="text-align:center">${at(month+'-01').toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</b>${btn('nm','›')}</div><p class="m">1. Choose a status. 2. Tap dates. Tap again to remove.</p><div class="seg" style="margin-bottom:10px">${Object.keys(LBL).map(k=>btn('brush',LBL[k],`data-v="${k}"`,brush==k?'on '+CLS[k]:'')).join('')}</div><div class="cal">${cells}</div>
+  ${s.offset?`<p class="amb">${s.offset} earlier class(es) are already counted from the profile. If you add those dates here, reset that number to avoid counting twice.</p>${btn('zero','Reset to 0')}`:''}
+  <p class="m">Green: attended. Red: student missed, counted. Orange: student missed, not counted. Grey: teacher missed. Dashed: leave.</p><p>All time: attended ${c.taught}, missed ${c.missed}</p></div>
+  <div class="c"><b>Leave / holiday</b><label style="margin-top:8px">From<input id="lf" type="date"></label><label>To<input id="lt" type="date"></label><label>Whose leave<select id="lw"><option value="t">My leave</option><option value="s">Student’s leave</option></select></label><label><input id="la" type="checkbox"> Apply to all students</label>${btn('leave','Add leave','','main')}
+  ${(s.leaves||[]).map((l,i)=>`<div class="r m" style="margin-top:8px"><span class="g">${nice(l.from)} to ${nice(l.to)} (${l.who=='s'?'student':'me'})</span>${btn('unleave','Remove',`data-v="${i}"`)}</div>`).join('')}</div>
+  ${monthBox(s)}
+  <div class="c"><b>Salary history</b><label style="margin-top:8px">Date you were paid<input id="pd" type="date" value="${iso(new Date())}" max="${iso(new Date())}"></label>${btn('past','Add 1 month payment','','main')}${s.pays.map((d,i)=>`<div class="m">Month ${i+1}: paid on ${nice(d)}</div>`).join('')||'<div class="m">No payments yet</div>'}${s.pays.length?btn('unpay','Undo last payment',`data-id="${sel}"`):''}</div>`
+}
+function settings(){
+  const t=db.set;
+  return `<div class="c"><label>Your name<input id="tn" value="${esc(t.name)}"></label><label>Theme<select id="th">${['auto','light','dark'].map(x=>`<option ${t.theme==x?'selected':''}>${x}</option>`).join('')}</select></label>
+  <label>Default classes per month<input id="ds" type="number" value="${t.size}"></label><label>Remind how many classes before month end<input id="wd" type="number" value="${t.warn}"></label></div>
+  <div class="c"><b>Backup</b><p class="m">Records are lost if the app data is cleared or the phone is lost, so keep a backup.</p><div class="r">${btn('exp','Download backup','','main')}<label class="btn" style="margin:0">Restore from backup<input id="imp" type="file" accept=".json" hidden></label></div><div class="r" style="margin-top:8px">${btn('copy','Copy backup text')}${btn('paste','Restore from text')}</div></div>
+  <div class="c">${btn('wipe','Delete all data','','red')}</div>`
+}
+function draw(){
+  const t=db.set.theme;document.documentElement.dataset.t=t=='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;
+  const all=list(),due=all.reduce((a,[,s])=>a+calc(s).due*s.fee,0),dow=at(date).getDay();
+  $('h').textContent=edit!==null?'Student profile':{today:D[dow]+', '+nice(date),students:'Students',history:'History',settings:'Settings'}[tab];
+  $('sub').textContent=tab=='today'?(db.set.name?db.set.name+', ':'')+all.length+' students · due ৳'+due:'Tuition Khata';
+  let h=note?`<div class="c red">${note}</div>`:'';
+  if(edit!==null)h+=form();
+  else if(tab=='today')h+=`<div class="c r"><label class="g" style="margin:0">Attendance date<input id="dt" type="date" value="${date}" max="${iso(new Date())}"></label></div>`+(all.sort((a,b)=>b[1].days.includes(dow)-a[1].days.includes(dow)).map(([k,s])=>card(k,s,1)).join('')||'<div class="c">Open “Students” and add your first student.</div>');
+  else if(tab=='students')h+=`<p>${btn('add','+ New student','','main')}</p>`+all.map(([k,s])=>card(k,s)).join('');
+  else h+=tab=='history'?history():settings();
+  $('app').innerHTML=h;
+  $('nav').innerHTML=[['today','🏠<br>Today'],['students','👥<br>Students'],['history','📅<br>History'],['settings','⚙️<br>Settings']].map(([k,l])=>btn('tab',l,`data-id="${k}"`,tab==k?'on':'')).join('');
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const {a,id,v}=b.dataset,s=db.students[id];
+  if(a=='tab'){tab=id;edit=null;if(id=='today')date=iso(new Date())}
+  if(a=='mark'){s.log[date]==v?delete s.log[date]:s.log[date]=v}
+  if(a=='pay')s.pays.push(iso(new Date()));
+  if(a=='unpay'&&confirm('Undo the last payment?'))s.pays.pop();
+  const h=db.students[sel];
+  if(a=='brush')brush=v;
+  if(a=='day'&&id<=iso(new Date())){if(h.log[id]==brush)delete h.log[id];else{h.log[id]=brush;if(id<h.start)h.start=id}}
+  if(a=='leave'){const from=$('lf').value,to=$('lt').value||from;if(!from||to<from){alert('Choose a valid start and end date.');return}
+    const l={from,to,who:$('lw').value};($('la').checked?Object.values(db.students):[h]).forEach(x=>(x.leaves=x.leaves||[]).push({...l}))}
+  if(a=='unleave')h.leaves.splice(+v,1);
+  if(a=='zero')h.offset=0;
+  if(a=='past'){const d=$('pd').value;if(d&&d<=iso(new Date())){h.pays.push(d);h.pays.sort()}}
+  if(a=='hist'){cyc='';sel=id;tab='history'}
+  if(a=='add')edit='';
+  if(a=='edit')edit=id;
+  if(a=='cancel')edit=null;
+  if(a=='pm'||a=='nm'){const [y,m]=month.split('-').map(Number);month=iso(new Date(y,m-1+(a=='nm'?1:-1),1)).slice(0,7)}
+  if(a=='del'&&confirm('Delete this student and their history?')){delete db.students[edit];edit=null}
+  if(a=='wipe'&&confirm('All students and history will be deleted. Are you sure?'))db=blank();
+  if(a=='save'){
+    const name=$('name').value.trim(),start=$('start').value;
+    if(!name||!start){alert('Enter a name and a start date.');return}
+    const k=edit||'s'+Date.now();
+    db.students[k]={log:{},pays:[],...db.students[k],name,start,time:$('time').value,size:num($('size').value,1,40,12),fee:num($('fee').value,0,1e7,0),offset:num($('offset').value,0,999,0),days:[...document.querySelectorAll('[type=checkbox]:checked')].map(x=>+x.value)};
+    edit=null;
+  }
+  if(a=='exp'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='tuition-backup-'+iso(new Date())+'.json';l.click()}
+  if(a=='copy'){const j=JSON.stringify(db),man=()=>prompt('Copy this text and keep it safe:',j);navigator.clipboard?navigator.clipboard.writeText(j).then(()=>alert('Copied. Paste it into a note or message and keep it safe.'),man):man()}
+  if(a=='paste'){const j=prompt('Paste your backup text:');if(j)try{const n=clean(JSON.parse(j));if(confirm('Replace current data with the backup?'))db=n}catch(x){alert('This is not a valid backup.')}}
+  save();draw();
+});
+document.addEventListener('change',async e=>{
+  const {id,value}=e.target;
+  if(id=='dt')date=value||date;
+  else if(id=='cy')cyc=value;
+  else if(id=='sel'){cyc='';sel=value;pick=''}
+  else if(['pd','lf','lt','lw','la'].includes(id))return;
+  else if(id=='tn')db.set.name=value;
+  else if(id=='th')db.set.theme=value;
+  else if(id=='ds')db.set.size=num(value,1,40,12);
+  else if(id=='wd')db.set.warn=num(value,1,5,1);
+  else if(id=='imp'){
+    try{const n=clean(JSON.parse(await e.target.files[0].text()));if(confirm('Replace current data with the backup?'))db=n}catch(x){alert('This is not a valid backup file.')}
+  }else return;
+  save();draw();
+});
+draw();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+window.addEventListener('storage',e=>{if(e.key==KEY&&e.newValue){db=clean(JSON.parse(e.newValue));draw()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&edit===null&&tab=='today')draw()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</html>
