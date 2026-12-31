@@ -47,7 +47,7 @@ function clean(o){
   n.set={name:String(t.name||''),theme:['auto','light','dark'].includes(t.theme)?t.theme:'auto',size:num(t.size,1,40,12),warn:num(t.warn,1,5,1)};
   for(const [k,s] of Object.entries(o.students)){
     if(!/^s\d+$/.test(k)||!isDate(s.start))continue;
-    n.students[k]={name:String(s.name||''),note:String(s.note||''),start:s.start,size:num(s.size,1,40,12),fee:num(s.fee,0,1e7,0),time:/^\d\d:\d\d$/.test(s.time)?s.time:'',offset:num(s.offset,0,999,0),
+    n.students[k]={name:String(s.name||''),note:String(s.note||''),anyDate:!!s.anyDate,anyTime:!!s.anyTime,next:s.next&&isDate(s.next.d)&&/^\d\d:\d\d$/.test(s.next.t)?{d:s.next.d,t:s.next.t}:null,start:s.start,size:num(s.size,1,40,12),fee:num(s.fee,0,1e7,0),time:/^\d\d:\d\d$/.test(s.time)?s.time:'',offset:num(s.offset,0,999,0),
       days:(s.days||[]).map(Number).filter(d=>d>=0&&d<7),log:Object.fromEntries(Object.entries(s.log||{}).filter(([d,v])=>isDate(d)&&LBL[v])),pays:(s.pays||[]).filter(isDate),dbl:(s.dbl||[]).filter(isDate),onl:(s.onl||[]).filter(isDate),leaves:(s.leaves||[]).filter(l=>l&&isDate(l.from)&&isDate(l.to)).map(l=>({from:l.from,to:l.to,who:l.who=='s'?'s':'t'}))};
   }
   return n;
@@ -65,25 +65,36 @@ function calc(s){
 }
 const list=()=>Object.entries(db.students).sort((a,b)=>a[1].name.localeCompare(b[1].name));
 const btn=(a,t,x='',c='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`;
-let pending={},early={},day0=iso(new Date());
+const flex=s=>s.anyDate||s.anyTime,open_=s=>s.next&&!s.log[s.next.d];
+let pick={},pending={},early={},day0=iso(new Date());
 const reached=t=>{const [h,m]=t.split(':').map(Number),n=new Date();return n.getHours()*60+n.getMinutes()>=h*60+m};
 const at12=t=>{const [h,m]=t.split(':');return (h%12||12)+':'+m+(h<12?' AM':' PM')};
 const noteBox=(id,s)=>`${s.note?`<div style="margin-top:10px;padding:10px;border-radius:12px;border:2px solid var(--amb);white-space:pre-wrap"><b class="amb">📝 Note</b><br>${esc(s.note)}</div>`:''}<div style="margin-top:8px">${btn('note',s.note?'Edit note':'+ Add note',`data-id="${id}"`)}</div>`;
 function card(id,s,daily){
   const c=calc(s),on=date>=s.start,v=s.log[date],k=id+date,now=iso(new Date()),sch=s.days.includes(at(date).getDay()),lv=leaveOn(s,date);
   const flag=(c.cur==s.size-1||s.size-c.cur<=db.set.warn&&c.cur)?`<div class="amb"><b>🔔 ${s.size-c.cur} class left in this month</b></div>`:'';
-  const head=`${flag}<div class="r"><div class="av">${esc(s.name[0]||'?').toUpperCase()}</div><div class="g"><b>${esc(s.name)}</b><div class="m">${!on?'Starts: '+nice(s.start):(sch?'Scheduled day':'Not a scheduled day')+(s.time?' · '+at12(s.time):'')}</div></div>
+  const head=`${flag}<div class="r"><div class="av">${esc(s.name[0]||'?').toUpperCase()}</div><div class="g"><b>${esc(s.name)}</b><div class="m">${!on?'Starts: '+nice(s.start):(flex(s)?'Flexible schedule':(sch?'Scheduled day':'Not a scheduled day')+(s.time?' · '+at12(s.time):''))}</div></div>
   ${c.due?`<b class="red">Due: ${c.due} month(s)</b>`:c.full?'<b style="color:var(--go)">Paid ✓</b>':''}</div>
   <div class="bar"><i style="width:${c.cur/s.size*100}%"></i></div><div class="m">${c.cur}/${s.size} classes${s.fee?' · ৳'+s.fee:''}</div>`;
   const pay=c.due?btn('pay','Mark salary paid',`data-id="${id}"`,'main'):'';
   if(!daily)return `<div class="c">${head}${noteBox(id,s)}<div class="r" style="margin-top:10px">${pay}${btn('hist','History',`data-id="${id}"`)}${btn('edit','Profile',`data-id="${id}"`)}</div></div>`;
-  const nx=on&&nextClass(s,date),next=nx?`<p class="amb"><b>⏰ Next class: ${D[at(nx).getDay()]}, ${nice(nx)}${s.time?' at '+at12(s.time):''}</b></p>`:'';
+  const nx=on&&!flex(s)&&nextClass(s,date),next=nx?`<p class="amb"><b>⏰ Next class: ${D[at(nx).getDay()]}, ${nice(nx)}${s.time?' at '+at12(s.time):''}</b></p>`:'';
   let body='';
+  const nf=open_(s)?s.next:null;
+  const info=nf?`<p class="amb"><b>⏰ Fixed: ${D[at(nf.d).getDay()]}, ${nice(nf.d)} at ${at12(nf.t)}</b></p>`:'';
+  const fix=!flex(s)?'':pick[id]?`<div style="margin-top:8px"><label>Date<input id="nd${id}" type="date" min="${now}" value="${nf&&nf.d>=now?nf.d:now}"></label><label>Time<input id="nt${id}" type="time" value="${nf?nf.t:s.time||''}"></label><div class="r">${btn('setnext','Save date & time',`data-id="${id}"`,'main')}${btn('nopick','Cancel',`data-id="${id}"`)}</div></div>`:`<div style="margin-top:8px">${btn('pick',nf?'Change date & time':'Set date & time',`data-id="${id}"`,nf?'':'main')}</div>`;
   const marks=()=>`<div class="seg">${Object.keys(LBL).map(x=>btn('mark',LBL[x],`data-id="${id}" data-v="${x}"`,v==x?'on '+CLS[x]:'')).join('')}</div>`;
   if(pending[k]){
-    body=marks()+(v=='p'||v=='m'?`<div class="seg">${btn('tog','2 classes today',`data-id="${id}" data-v="dbl"`,has(s,'dbl',date)?'on':'')}${btn('tog','Online class',`data-id="${id}" data-v="onl"`,has(s,'onl',date)?'on':'')}</div>`:'')+`<p class="amb" style="text-align:center"><b data-left="${k}">Closing in ${Math.max(1,Math.ceil((pending[k]-Date.now())/1000))}s</b></p>`;
+    body=marks()+(v=='p'||v=='m'?`<div class="seg">${btn('tog','2 classes today',`data-id="${id}" data-v="dbl"`,has(s,'dbl',date)?'on':'')}${btn('tog','Online class',`data-id="${id}" data-v="onl"`,has(s,'onl',date)?'on':'')}</div>`:'')+`<p class="amb" style="text-align:center"><b data-left="${k}">Closing in ${Math.max(1,Math.ceil((pending[k]-Date.now())/1000))}s</b></p>`+info+fix;
   }else if(v){
-    body=`<p><b>✓ ${LBL[v]}${tags(s,date)}</b></p>${next}${btn('redo','Change',`data-id="${id}"`)}`;
+    body=`<p><b>✓ ${LBL[v]}${tags(s,date)}</b></p>${next}${info}${btn('redo',flex(s)?'Edit attendance':'Change',`data-id="${id}"`)}${fix}`;
+  }else if(flex(s)){
+    let m='';
+    if(lv)m=`<p class="amb"><b>🌴 Leave until ${nice(lv.to)}</b></p>`;
+    if(nf&&nf.d==date&&(date<now||reached(nf.t)))m+=marks();
+    else if(nf&&nf.d==date&&date==now)m+=`<p class="amb"><b data-cd="${nf.t}" data-wait="1">${left(nf.t)}</b></p>`;
+    if(nf&&nf.d<now&&date==now)m+=`<p class="red">Class on ${nice(nf.d)} is not marked yet.</p>${btn('goto','Mark that class',`data-v="${nf.d}"`)}`;
+    body=m+info+fix;
   }else if(lv){
     body=`<p class="amb"><b>🌴 ${lv.who=='s'?'Student':'My'} leave until ${nice(lv.to)}</b></p>${next}`;
   }else if(on){
@@ -106,7 +117,7 @@ setInterval(()=>{
     if(s<=0){delete pending[k];again=true}else document.querySelectorAll('[data-left="'+k+'"]').forEach(e=>e.textContent='Closing in '+s+'s');
   }
   document.querySelectorAll('[data-cd]').forEach(e=>{e.textContent=left(e.dataset.cd);if(e.dataset.wait&&reached(e.dataset.cd))again=true});
-  if(again&&edit===null&&tab=='today')draw();
+  if(again&&edit===null&&tab=='today'&&!Object.keys(pick).length)draw();
 },1000);
 const leaveOn=(s,d)=>(s.leaves||[]).find(l=>d>=l.from&&d<=l.to);
 function nextClass(s,d){
@@ -116,8 +127,9 @@ function nextClass(s,d){
 function form(){
   const s=db.students[edit]||{name:'',start:iso(new Date()),size:db.set.size,fee:'',offset:0,days:[]};
   const f=(n,t,y,v)=>`<label>${t}<input id="${n}" type="${y}" value="${esc(v)}"></label>`;
-  return `<div class="c">${f('name','Name','text',s.name)}${f('start','Start date','date',s.start)}${f('time','Class time','time',s.time||'')}${f('size','Classes in 1 month','number',s.size)}${f('fee','Monthly fee (৳)','number',s.fee)}${f('offset','Classes already taken this month','number',s.offset)}
+  return `<div class="c">${f('name','Name','text',s.name)}${f('start','Start date','date',s.start)}${f('time','Class time','time',s.time||'')}<label><input id="at" type="checkbox" ${s.anyTime?'checked':''}> Time not fixed</label>${f('size','Classes in 1 month','number',s.size)}${f('fee','Monthly fee (৳)','number',s.fee)}${f('offset','Classes already taken this month','number',s.offset)}
   <p>Weekly teaching days</p><div class="r">${D.map((d,i)=>`<label class="btn"><input type="checkbox" value="${i}" ${s.days.includes(i)?'checked':''}> ${d}</label>`).join('')}</div>
+  <label style="margin-top:10px"><input id="ad" type="checkbox" ${s.anyDate?'checked':''}> Date not fixed</label>
   <div class="r">${btn('save','Save','','main')}${btn('cancel','Back')}${edit?btn('del','Delete','','red'):''}</div></div>`
 }
 function monthBox(s){
@@ -161,7 +173,8 @@ function settings(){
   <div class="c"><b>Backup</b><p class="m">Records are lost if the app data is cleared or the phone is lost, so keep a backup.</p><div class="r">${btn('exp','Download backup','','main')}<label class="btn" style="margin:0">Restore from backup<input id="imp" type="file" accept=".json" hidden></label></div><div class="r" style="margin-top:8px">${btn('copy','Copy backup text')}${btn('paste','Restore from text')}</div></div>
   <div class="c">${btn('wipe','Delete all data','','red')}</div>`
 }
-const rank=([id,s])=>(s.log[date]&&!pending[id+date]?4:0)+(date<s.start?3:leaveOn(s,date)?2:s.days.includes(at(date).getDay())?0:1);
+const when=s=>(flex(s)?s.next&&s.next.d==date&&s.next.t:s.time)||'99';
+const rank=([id,s])=>(s.log[date]&&!pending[id+date]?4:0)+(flex(s)?(open_(s)&&s.next.d==date?0:1):date<s.start?3:leaveOn(s,date)?2:s.days.includes(at(date).getDay())?0:1);
 function draw(){
   const t=db.set.theme;document.documentElement.dataset.t=t=='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;
   const all=list(),due=all.reduce((a,[,s])=>a+calc(s).due*s.fee,0),dow=at(date).getDay();
@@ -169,7 +182,7 @@ function draw(){
   $('sub').textContent=tab=='today'?(db.set.name?db.set.name+', ':'')+all.length+' students · due ৳'+due:'Tuition Khata';
   let h=note?`<div class="c red">${note}</div>`:'';
   if(edit!==null)h+=form();
-  else if(tab=='today')h+=`<div class="c r"><label class="g" style="margin:0">Attendance date<input id="dt" type="date" value="${date}" max="${iso(new Date())}"></label></div>`+(all.sort((a,b)=>rank(a)-rank(b)||(a[1].time||'99').localeCompare(b[1].time||'99')).map(([k,s])=>card(k,s,1)).join('')||'<div class="c">Open “Students” and add your first student.</div>');
+  else if(tab=='today')h+=`<div class="c r"><label class="g" style="margin:0">Attendance date<input id="dt" type="date" value="${date}" max="${iso(new Date())}"></label></div>`+(all.sort((a,b)=>rank(a)-rank(b)||when(a[1]).localeCompare(when(b[1]))).map(([k,s])=>card(k,s,1)).join('')||'<div class="c">Open “Students” and add your first student.</div>');
   else if(tab=='students')h+=`<p>${btn('add','+ New student','','main')}</p>`+all.map(([k,s])=>card(k,s)).join('');
   else h+=tab=='history'?history():settings();
   $('app').innerHTML=h;
@@ -178,10 +191,17 @@ function draw(){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
   const {a,id,v}=b.dataset,s=db.students[id];
-  if(a=='tab'){tab=id;edit=null;if(id=='today')date=iso(new Date())}
+  if(a=='tab'){pick={};tab=id;edit=null;if(id=='today')date=iso(new Date())}
   const k=id+date,wait=()=>pending[k]=Date.now()+5000;
   if(a=='mark'){if(s.log[date]==v){delete s.log[date];flag2(s,'dbl',date);flag2(s,'onl',date);delete pending[k];early[k]=1}else{s.log[date]=v;wait()}}
   if(a=='redo')wait();
+  if(a=='pick')pick[id]=1;
+  if(a=='nopick')delete pick[id];
+  if(a=='goto')date=v;
+  if(a=='setnext'){const d=$('nd'+id).value,tm=$('nt'+id).value;
+    if(!d||!tm||d<iso(new Date())){alert('Choose a date (today or later) and a time.');return}
+    if(s.log[d]){alert('That date is already marked. Use “2 classes today” for a double class.');return}
+    s.next={d,t:tm};delete pick[id]}
   if(a=='early')early[k]=1;
   if(a=='note'){const x=prompt('Note for '+s.name+' (leave empty to remove):',s.note||'');if(x!==null)s.note=x.trim()}
   if(a=='pay')s.pays.push(iso(new Date()));
@@ -210,7 +230,7 @@ document.addEventListener('click',e=>{
     const name=$('name').value.trim(),start=$('start').value;
     if(!name||!start){alert('Enter a name and a start date.');return}
     const k=edit||'s'+Date.now();
-    db.students[k]={log:{},pays:[],...db.students[k],name,start,time:$('time').value,size:num($('size').value,1,40,12),fee:num($('fee').value,0,1e7,0),offset:num($('offset').value,0,999,0),days:[...document.querySelectorAll('[type=checkbox]:checked')].map(x=>+x.value)};
+    db.students[k]={log:{},pays:[],...db.students[k],name,start,anyTime:$('at').checked,anyDate:$('ad').checked,time:$('at').checked?'':$('time').value,size:num($('size').value,1,40,12),fee:num($('fee').value,0,1e7,0),offset:num($('offset').value,0,999,0),days:[...document.querySelectorAll('[type=checkbox]:checked')].filter(x=>!x.id).map(x=>+x.value)};
     edit=null;
   }
   if(a=='exp'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='tuition-backup-'+iso(new Date())+'.json';l.click()}
